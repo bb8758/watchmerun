@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Miles 2027</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4b34b8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Miles 2027">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--track:light-dark(#4b34b8,#34238a);--bg:light-dark(#fff,#150e36);--ink:light-dark(#1c1245,#f1eeff);--soft:light-dark(#5b5380,#b9b0e3);--line:light-dark(#d9d3f3,#3b2f78);--bib:#ffe04a;--num:"Saira Condensed","Avenir Next Condensed",sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+.in{max-width:640px;margin:auto;padding:0 max(18px,env(safe-area-inset-right)) 0 max(18px,env(safe-area-inset-left))}
+h2{font:800 28px/1.1 var(--num);margin:0 0 12px}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:48px;padding:0 18px;border:2px solid currentColor;border-radius:6px;background:none;font-weight:600;cursor:pointer}
+button.go{background:var(--bib);color:#1c1245;border-color:var(--bib)}
+button.sm{border:0;padding:0 8px;min-height:44px;color:var(--soft);text-decoration:underline}
+input,textarea{width:100%;min-height:48px;padding:8px 12px;border:2px solid var(--line);border-radius:6px;background:var(--bg);font-size:16px}
+:focus-visible{outline:3px solid var(--bib);outline-offset:2px}
+label{display:block;font-weight:600;font-size:15px}
+section{padding:30px 0}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+
+<style>
+header{background:var(--track);color:#fff;padding:calc(env(safe-area-inset-top) + 20px) 0 26px}
+h1{font:600 22px/1 var(--num);margin:0}
+#total{font:800 clamp(76px,25vw,132px)/.95 var(--num);margin:6px 0 2px}
+#count{margin:0 0 18px}
+#lanes{list-style:none;margin:0;padding:0;border-bottom:2px solid #fff}
+#lanes li{display:grid;grid-template-columns:38px minmax(0,1fr) 52px;align-items:center;height:23px;border-top:2px solid #fff;font:600 16px/1 var(--num)}
+#lanes i{display:block;height:11px;background:var(--bib);transition:width .4s}
+#lanes b{text-align:right;font-weight:600}
+</style>
+<header><div class="in">
+<h1>Miles run in 2027</h1>
+<p id="total">0.00</p><p id="count"></p>
+<ol id="lanes" aria-label="Miles by month"></ol>
+</div></header>
+
+<main class="in">
+<style>.row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px;margin-bottom:12px}.btns{display:flex;flex-wrap:wrap;gap:10px}#msg{margin:12px 0 0;font-weight:600}</style>
+<section><h2 id="formTitle">Add a run</h2>
+<form id="form" novalidate>
+<div class="row"><label for="date">Date<input id="date" type="date" min="2027-01-01" max="2027-12-31"></label>
+<label for="miles">Miles<input id="miles" inputmode="decimal" autocomplete="off" placeholder="3.10"></label></div>
+<div class="btns"><button class="go" id="save">Add run</button><button type="button" id="cancel" hidden>Cancel</button></div>
+</form>
+<p id="msg" role="status"></p><button class="sm" id="undo" hidden>Undo delete</button>
+</section>
+
+<style>#runs,#preview{list-style:none;margin:0;padding:0}#runs li{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line);padding:5px 0}#runs span{flex:1}#runs b{font:800 23px/1 var(--num);width:66px}</style>
+<section><h2>Runs</h2><p id="empty">No runs yet. Add the first one above.</p><ul id="runs"></ul></section>
+
+<style>#preview label{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:400;border-top:1px solid var(--line)}#preview input{width:22px;min-height:22px;flex:none;accent-color:#6a50e0}#preview em{font-style:normal;color:var(--soft)}textarea{margin:6px 0 12px}</style>
+<section><h2>Import and back up</h2>
+<label for="paste">Paste runs, one per line: date, distance, unit</label>
+<textarea id="paste" rows="4" placeholder="2027-01-03, 4.20, mi"></textarea>
+<div class="btns"><button type="button" id="check">Check these runs</button><button type="button" id="copy">Copy backup</button></div>
+<p id="io" role="status"></p><ul id="preview"></ul>
+<button type="button" class="go" id="import" hidden>Import ticked runs</button>
+<p id="backup" style="color:var(--soft)"></p>
+</section></main>
+
+<script>
+{
+// 1. STATE: every run is {id, date:"2027-01-03", h:420}. h = hundredths of a mile.
+//    Whole numbers add up exactly; decimals like 0.1 + 0.2 do not.
+const KEY = 'miles2027', $ = id => document.getElementById(id);
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+let state = {runs: [], backup: null}, editing = null, deleted = null, found = [];
+
+function load() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(KEY);
+    const s = JSON.parse(raw);
+    if (s && Array.isArray(s.runs)) state = s;
+  } catch (e) {
+    // Unreadable data is set aside, never silently overwritten.
+    try { if (raw) localStorage.setItem(KEY + '-damaged', raw); } catch (e2) {}
+    $('msg').textContent = 'Saved runs could not be read. Restore them from a backup.';
+  }
+}
+// 2. SAVE: returns false when the phone refuses, so the screen never lies.
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+  catch (e) { $('msg').textContent = 'Not saved: this browser is blocking storage.'; return false; }
+}
+// 3. RULES
+const fmt = h => (h / 100).toFixed(2);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function validDate(d) {
+  const m = /^2027-(\d\d)-(\d\d)$/.exec(d);
+  return !!m && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= new Date(2027, +m[1], 0).getDate();
+}
+const validH = h => Number.isFinite(h) && h > 0 && h <= 20000;
+const nice = d => new Date(+d.slice(0,4), +d.slice(5,7) - 1, +d.slice(8,10))
+  .toLocaleDateString('en-US', {weekday:'short', month:'short', day:'numeric'});
+function today() {
+  const n = new Date(), p = x => String(x).padStart(2, '0');
+  const d = `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`;
+  return validDate(d) ? d : d < '2027' ? '2027-01-01' : '2027-12-31';
+}
+// Same day and within 3% (or 0.05 mi) = probably one run recorded twice.
+const twin = (a, b) => a.date === b.date && Math.abs(a.h - b.h) <= Math.max(5, a.h * .03);
+
+// 4. DRAW: the screen is always rebuilt from state.
+function draw() {
+  const sum = state.runs.reduce((t, r) => t + r.h, 0), n = state.runs.length;
+  $('total').textContent = fmt(sum);
+  $('count').textContent = n === 1 ? '1 run' : n + ' runs';
+  const m = MONTHS.map((_, i) => state.runs.filter(r => +r.date.slice(5,7) === i + 1).reduce((t, r) => t + r.h, 0));
+  const top = Math.max(...m, 1);
+  $('lanes').innerHTML = MONTHS.map((x, i) =>
+    `<li><span>${x}</span><i style="width:${m[i] / top * 100}%"></i><b>${m[i] ? (m[i] / 100).toFixed(1) : ''}</b></li>`).join('');
+  $('empty').hidden = n > 0;
+  const list = [...state.runs].sort((a, b) => b.date.localeCompare(a.date));
+  $('runs').replaceChildren(...list.map(r => {
+    const li = document.createElement('li'), b = document.createElement('b'), s = document.createElement('span');
+    b.textContent = fmt(r.h); s.textContent = nice(r.date);
+    li.append(b, s);
+    for (const [t, f] of [['Edit', () => edit(r)], ['Delete', () => del(r)]]) {
+      const k = document.createElement('button');
+      k.className = 'sm'; k.textContent = t; k.setAttribute('aria-label', `${t} ${fmt(r.h)} miles on ${nice(r.date)}`);
+      k.onclick = f; li.append(k);
+    }
+    return li;
+  }));
+  $('undo').hidden = !deleted;
+  $('backup').textContent = state.backup ? 'Last backup: ' + new Date(state.backup).toLocaleDateString()
+    : 'No backup yet. Runs are stored only on this phone.';
+}
+function commit(next, text) {
+  const old = state; state = next;
+  if (save()) $('msg').textContent = text; else state = old;
+  draw(); return state === next;
+}
+// 5. ADD, EDIT, DELETE
+function reset() {
+  editing = null; $('miles').value = ''; $('date').value = today();
+  $('formTitle').textContent = 'Add a run'; $('save').textContent = 'Add run'; $('cancel').hidden = true;
+}
+function edit(r) {
+  editing = r.id; $('date').value = r.date; $('miles').value = fmt(r.h);
+  $('formTitle').textContent = 'Edit run'; $('save').textContent = 'Save changes'; $('cancel').hidden = false;
+  $('msg').textContent = ''; $('formTitle').scrollIntoView({block: 'start'}); $('miles').focus();
+}
+function del(r) {
+  const was = deleted; deleted = r;
+  if (commit({...state, runs: state.runs.filter(x => x.id !== r.id)}, `Deleted ${fmt(r.h)} miles.`)) {
+    if (editing === r.id) reset();
+    $('msg').scrollIntoView({block: 'center'});
+  } else { deleted = was; draw(); }
+}
+$('undo').onclick = () => {
+  const r = deleted; deleted = null;
+  if (!commit({...state, runs: [...state.runs, r]}, 'Run restored.')) { deleted = r; draw(); }
+};
+$('cancel').onclick = () => { reset(); $('msg').textContent = ''; };
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const date = $('date').value, t = $('miles').value.trim().replace(',', '.');
+  const h = /^\d*\.?\d+$/.test(t) ? Math.round(+t * 100) : NaN;
+  if (!validDate(date)) return void ($('msg').textContent = 'Pick a date in 2027.');
+  if (!validH(h)) return void ($('msg').textContent = 'Enter miles between 0.01 and 200.');
+  const runs = editing ? state.runs.map(r => r.id === editing ? {...r, date, h} : r) : [...state.runs, {id: newId(), date, h}];
+  if (commit({...state, runs}, `${editing ? 'Saved' : 'Added'} ${fmt(h)} miles.`)) reset();
+};
+// 6. IMPORT: check first, import second. Likely duplicates start unticked.
+$('check').onclick = () => {
+  const lines = $('paste').value.split('\n').map(s => s.trim()).filter(Boolean);
+  found = []; let bad = 0;
+  for (const line of lines) {
+    const m = /^(\d{4}-\d\d-\d\d)\S*(?:\s+\d\d?:\d\d\S*)?\s*[,;|\t ]\s*(\d*\.?\d+)\s*[,;|\t ]?\s*(mi|miles?|km|m)?\s*$/i.exec(line);
+    const u = (m?.[3] || 'mi').toLowerCase(), k = u === 'km' ? 1 / 1.609344 : u === 'm' ? 1 / 1609.344 : 1;
+    const run = m && {date: m[1], h: Math.round(+m[2] * k * 100)};
+    if (!run || !validDate(run.date) || !validH(run.h)) { bad++; continue; }
+    run.dup = [...state.runs, ...found].some(r => twin(r, run));
+    found.push(run);
+  }
+  const d = found.filter(r => r.dup).length;
+  $('io').textContent = !lines.length ? 'Paste some runs first.'
+    : `${found.length - d} new, ${d} possible duplicate${d === 1 ? '' : 's'}, ${bad} not readable as a 2027 run.`;
+  $('preview').innerHTML = found.map((r, i) =>
+    `<li><label><input type="checkbox" data-i="${i}" ${r.dup ? '' : 'checked'}><span>${nice(r.date)}, ${fmt(r.h)} mi ${r.dup ? '<em>looks already logged</em>' : ''}</span></label></li>`).join('');
+  $('import').hidden = !found.length;
+};
+$('paste').oninput = () => { found = []; $('preview').innerHTML = ''; $('import').hidden = true; $('io').textContent = ''; };
+$('import').onclick = () => {
+  const add = [...$('preview').querySelectorAll('input:checked')].map(c => found[c.dataset.i])
+    .map(r => ({id: newId(), date: r.date, h: r.h}));
+  if (!add.length) return void ($('io').textContent = 'Tick at least one run.');
+  if (commit({...state, runs: [...state.runs, ...add]}, '')) {
+    $('paste').value = ''; $('paste').oninput();
+    $('io').textContent = `Imported ${add.length} run${add.length === 1 ? '' : 's'}.`;
+  } else $('io').textContent = 'Not imported: storage is blocked.';
+};
+// 7. BACKUP: same format as import, so restoring is just pasting it back.
+$('copy').onclick = async () => {
+  if (!state.runs.length) return void ($('io').textContent = 'There are no runs to back up yet.');
+  const text = [...state.runs].sort((a, b) => a.date.localeCompare(b.date)).map(r => `${r.date}, ${fmt(r.h)}, mi`).join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    commit({...state, backup: Date.now()}, '');
+    $('io').textContent = 'Copied. Paste it into Notes to keep it.';
+  } catch (e) {
+    $('paste').value = text; $('paste').oninput(); $('paste').select();
+    $('io').textContent = 'Copy was blocked. Select the text above and copy it by hand.';
+  }
+};
+load(); reset(); draw();
+navigator.storage?.persist?.().catch(() => {});
+navigator.serviceWorker?.register('sw.js').catch(() => {});
+}
+</script></body></html>
